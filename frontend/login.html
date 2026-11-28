@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>登录 · 桥索台</title>
+  <link rel="stylesheet" href="/static/css/bridge.css" />
+</head>
+<body class="login-body">
+  <form id="form" class="login-card">
+    <p class="brand">桥索台</p>
+    <h1>登录</h1>
+    <p class="导语">跨链走廊的锁定、证明、铸入与回退台账。值班账号已经填好，不接真链。</p>
+    <label>账号<input name="账号" value="admin" autocomplete="username" /></label>
+    <label>密码<input name="密码" type="password" value="123456" autocomplete="current-password" /></label>
+    <button class="主" type="submit">进入桥索台</button>
+    <p id="msg" class="提示"></p>
+  </form>
+  <script>
+    document.getElementById("form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const fd = new FormData(event.target);
+      const body = { 账号: fd.get("账号"), 密码: fd.get("密码") };
+      const res = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        document.getElementById("msg").textContent = data.错误 || "登录没有通过";
+        return;
+      }
+      location.href = "/";
+    });
+  </script>
+</body>
+</html>

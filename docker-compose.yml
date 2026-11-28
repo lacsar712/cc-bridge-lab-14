@@ -1,0 +1,21 @@
+name: bridge
+services:
+  bridge:
+    build: ./backend
+    container_name: cc-bridge-lab-bridge-14
+    ports: ["8914:8900"]
+    volumes:
+      - bridge_data:/data
+      - ./fixtures:/fixtures:ro
+    environment:
+      数据目录: /data
+      夹具目录: /fixtures
+      端口: "8900"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8900/login', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+volumes:
+  bridge_data:
