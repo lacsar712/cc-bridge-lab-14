@@ -14,7 +14,7 @@ async function refresh() {
       <td>${esc(r.装载于)}</td>
     </tr>`).join("") || "<tr><td colspan=8>暂无</td></tr>";
   document.getElementById("bat").innerHTML = (data.批次 || []).slice(0, 12).map((b) => `
-    <tr><td>${esc(b.编号)}</td><td>${esc(b.走廊编号)}</td><td>${esc(b.夹具名)}</td><td>${esc(b.条数)}</td><td>${esc(b.状态)}</td><td>${esc(b.装载于)}</td></tr>
+    <tr class="${b.差额 ? "row-bad" : ""}"><td>${esc(b.编号)}</td><td>${esc(b.走廊编号)}</td><td>${esc(b.夹具名)}</td><td>${esc(b.条数)}</td><td>${esc(b.实收)}</td><td>${esc(b.差额)}</td><td>${esc(b.拒数)}</td><td>${badge(b.状态, window.__状态色)}</td><td>${esc(b.装载于)}</td></tr>
   `).join("");
 }
 
@@ -47,8 +47,8 @@ async function main() {
     <div class="panel"><h2>锁定收据</h2>
       <table><thead><tr><th>编号</th><th>走廊</th><th>批次</th><th>源哈希</th><th>金额</th><th>高度</th><th>状态</th><th>装载于</th></tr></thead><tbody id="tb"></tbody></table>
     </div>
-    <div class="panel"><h2>装载批</h2>
-      <table><thead><tr><th>批号</th><th>走廊</th><th>夹具</th><th>条数</th><th>状态</th><th>时间</th></tr></thead><tbody id="bat"></tbody></table>
+    <div class="panel"><h2>装载批（条数 / 实收 / 差额 / 半批）</h2>
+      <table><thead><tr><th>批号</th><th>走廊</th><th>夹具</th><th>条数</th><th>实收</th><th>差额</th><th>拒数</th><th>状态</th><th>时间</th></tr></thead><tbody id="bat"></tbody></table>
     </div>`;
   document.getElementById("manual").onclick = async () => {
     try {
@@ -62,7 +62,7 @@ async function main() {
   document.getElementById("fix").onclick = async () => {
     try {
       const r = await api("/api/locks/fixture", { method: "POST", body: { 走廊编号: 走廊2.value, 夹具名: 夹具.value } });
-      msg.textContent = `夹具装载完成：成功 ${r.成功}，跳过 ${r.跳过.length}`;
+      msg.textContent = `夹具装载完成：成功 ${r.成功}，拒/跳过 ${r.拒数}，批次 ${r.批次号} · ${r.状态}`;
       await refresh();
     } catch (e) { msg.textContent = e.message; }
   };

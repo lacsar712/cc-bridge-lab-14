@@ -143,7 +143,12 @@ def api_nav(request: web.Request):
 
 @_safe
 def api_overview(request: web.Request):
-    return {"概览": 统计服.概览(), "走廊水位": 统计服.走廊水位()}
+    return {
+        "概览": 统计服.概览(),
+        "走廊水位": 统计服.走廊水位(),
+        "装载批对账": 统计服.装载批对账(),
+        "影子对账": 统计服.影子对账(),
+    }
 
 
 @_safe

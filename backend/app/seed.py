@@ -1,6 +1,8 @@
 """首次启动写入样例行，保证页面非白板。"""
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import datetime, timedelta
 
 from app.db import 建表, 连接
@@ -10,12 +12,18 @@ def _now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _种子指纹(批次号: str, 条数: int) -> str:
+    内容 = json.dumps({"批次号": 批次号, "条数": 条数}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(内容.encode("utf-8")).hexdigest()
+
+
 def 确保种子() -> None:
     建表()
     conn = 连接()
     try:
         n = conn.execute("SELECT COUNT(*) AS c FROM 用户").fetchone()["c"]
         if n:
+            _补归档(conn)
             return
         conn.execute(
             "INSERT INTO 用户(账号, 密码, 显示名) VALUES (?, ?, ?)",
@@ -56,6 +64,10 @@ def 确保种子() -> None:
             "INSERT INTO 锁定收据(编号, 走廊编号, 批次号, 源交易哈希, 金额, 资产符号, 锁定高度, 状态, 装载于, 备注) VALUES (?,?,?,?,?,?,?,?,?,?)",
             locks,
         )
+        conn.executemany(
+            "INSERT INTO 影子锁定(编号, 走廊编号, 批次号, 源交易哈希, 金额, 资产符号, 锁定高度, 状态, 装载于, 备注) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            locks,
+        )
         proofs = [
             ("PF-2002", "LK-1002", "0xroot1002aaaaaaaaaaaaaaaaaaaaaaaaaa", "witness-1002-abcdefghijklmnopqrstuvwxyz012345", "值班甲", "通过", (base + timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S"), ""),
             ("PF-2003", "LK-1003", "0xroot1003bbbbbbbbbbbbbbbbbbbbbbbbbb", "witness-1003-abcdefghijklmnopqrstuvwxyz012345", "值班乙", "通过", (base + timedelta(minutes=25)).strftime("%Y-%m-%d %H:%M:%S"), ""),
@@ -79,9 +91,24 @@ def 确保种子() -> None:
             "INSERT INTO 回退匣(编号, 锁定编号, 原因, 金额, 状态, 入匣于, 备注) VALUES (?,?,?,?,?,?,?)",
             refunds,
         )
-        conn.execute(
-            "INSERT INTO 装载批(编号, 走廊编号, 夹具名, 条数, 状态, 装载于) VALUES (?,?,?,?,?,?)",
-            ("BAT-SEED", "CR-ETH-BSC", "种子内置", 7, "完成", _now()),
+        批行 = [
+            ("BAT-A1", "CR-ETH-BSC", "种子内置", 2, "完成", _now(), 0, _种子指纹("BAT-A1", 2)),
+            ("BAT-B1", "CR-BSC-ARB", "种子内置", 2, "完成", _now(), 0, _种子指纹("BAT-B1", 2)),
+            ("BAT-C1", "CR-BASE-OP", "种子内置", 1, "完成", _now(), 0, _种子指纹("BAT-C1", 1)),
+            ("BAT-D1", "CR-OP-ETH", "种子内置", 1, "完成", _now(), 0, _种子指纹("BAT-D1", 1)),
+            ("BAT-A2", "CR-ETH-BSC", "种子内置", 1, "完成", _now(), 0, _种子指纹("BAT-A2", 1)),
+        ]
+        conn.executemany(
+            "INSERT INTO 装载批(编号, 走廊编号, 夹具名, 条数, 状态, 装载于, 拒数, 指纹) VALUES (?,?,?,?,?,?,?,?)",
+            批行,
+        )
+        conn.executemany(
+            "INSERT INTO 影子装载批(编号, 走廊编号, 夹具名, 条数, 状态, 装载于, 拒数, 指纹) VALUES (?,?,?,?,?,?,?,?)",
+            批行,
+        )
+        conn.executemany(
+            "INSERT INTO 装载批收据(批号, 收据编号, 写入于) VALUES (?,?,?)",
+            [(r[2], r[0], r[8]) for r in locks],
         )
         conn.execute(
             "INSERT INTO 贯验报告(编号, 走廊编号, 业务日, 锁定合计, 铸入合计, 回退合计, 差额, 结论, 生成于) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -100,3 +127,50 @@ def 确保种子() -> None:
         conn.commit()
     finally:
         conn.close()
+
+
+def _补归档(conn) -> None:
+    """只读归档的存量升级：仅针对初始快照遗留的老批号补批、影子册回灌、台账补齐。
+
+    只为已知老批号建批；任意新出现的「有收据无批」孤儿一律不补，交给水位灯报缺口，
+    避免用一次启动把缺陷粉饰成绿（禁止单点救齐，也禁止做成手工补批）。
+    """
+    老批号 = {"BAT-A1", "BAT-B1", "BAT-C1", "BAT-D1", "BAT-A2", "BAT-SEED"}
+    已有影子 = conn.execute("SELECT COUNT(*) AS c FROM 影子锁定").fetchone()["c"]
+    if not 已有影子:
+        批们 = {r["编号"]: dict(r) for r in conn.execute("SELECT * FROM 装载批").fetchall()}
+        实收: dict[str, int] = {}
+        for r in conn.execute("SELECT * FROM 锁定收据").fetchall():
+            实收[r["批次号"]] = 实收.get(r["批次号"], 0) + 1
+        for 批次号, n in 实收.items():
+            if 批次号 in 老批号 and 批次号 not in 批们:
+                row = conn.execute(
+                    "SELECT 走廊编号, 装载于 FROM 锁定收据 WHERE 批次号=? LIMIT 1", (批次号,)
+                ).fetchone()
+                conn.execute(
+                    "INSERT INTO 装载批(编号, 走廊编号, 夹具名, 条数, 状态, 装载于, 拒数, 指纹) "
+                    "VALUES (?,?,?,?,?,?,?,?)",
+                    (批次号, row["走廊编号"], "存量补归档", n, "完成", row["装载于"], 0,
+                     _种子指纹(批次号, n)),
+                )
+        for r in conn.execute("SELECT * FROM 锁定收据").fetchall():
+            conn.execute(
+                "INSERT OR IGNORE INTO 影子锁定(编号, 走廊编号, 批次号, 源交易哈希, 金额, 资产符号, 锁定高度, 状态, 装载于, 备注) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (r["编号"], r["走廊编号"], r["批次号"], r["源交易哈希"], r["金额"],
+                 r["资产符号"], r["锁定高度"], r["状态"], r["装载于"], r["备注"]),
+            )
+        for r in conn.execute("SELECT * FROM 装载批").fetchall():
+            conn.execute(
+                "INSERT OR IGNORE INTO 影子装载批(编号, 走廊编号, 夹具名, 条数, 状态, 装载于, 拒数, 指纹) "
+                "VALUES (?,?,?,?,?,?,?,?)",
+                (r["编号"], r["走廊编号"], r["夹具名"], r["条数"], r["状态"],
+                 r["装载于"], r["拒数"], r["指纹"]),
+            )
+    # 台账补齐（幂等）：每条正式收据都要有同批号台账行。
+    for r in conn.execute("SELECT 批次号, 编号, 装载于 FROM 锁定收据").fetchall():
+        conn.execute(
+            "INSERT OR IGNORE INTO 装载批收据(批号, 收据编号, 写入于) VALUES (?,?,?)",
+            (r["批次号"], r["编号"], r["装载于"]),
+        )
+    conn.commit()

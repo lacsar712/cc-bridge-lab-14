@@ -116,7 +116,42 @@ CREATE TABLE IF NOT EXISTS 装载批 (
   夹具名 TEXT NOT NULL,
   条数 INTEGER NOT NULL,
   状态 TEXT NOT NULL,
-  装载于 TEXT NOT NULL
+  装载于 TEXT NOT NULL,
+  拒数 INTEGER NOT NULL DEFAULT 0,
+  指纹 TEXT NOT NULL DEFAULT ''
+);
+
+-- 跨表影子册：只读归档 + 双写两轨。正式册与影子册各自成册，禁止联查回读。
+CREATE TABLE IF NOT EXISTS 影子锁定 (
+  编号 TEXT PRIMARY KEY,
+  走廊编号 TEXT NOT NULL,
+  批次号 TEXT NOT NULL,
+  源交易哈希 TEXT NOT NULL,
+  金额 REAL NOT NULL,
+  资产符号 TEXT NOT NULL,
+  锁定高度 INTEGER NOT NULL,
+  状态 TEXT NOT NULL,
+  装载于 TEXT NOT NULL,
+  备注 TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS 影子装载批 (
+  编号 TEXT PRIMARY KEY,
+  走廊编号 TEXT NOT NULL,
+  夹具名 TEXT NOT NULL,
+  条数 INTEGER NOT NULL,
+  状态 TEXT NOT NULL,
+  装载于 TEXT NOT NULL,
+  拒数 INTEGER NOT NULL DEFAULT 0,
+  指纹 TEXT NOT NULL DEFAULT ''
+);
+
+-- 装载批与收据同生：批内真落收据的条数缓存，供闸门与水位灯分开读。
+CREATE TABLE IF NOT EXISTS 装载批收据 (
+  批号 TEXT NOT NULL,
+  收据编号 TEXT NOT NULL,
+  写入于 TEXT NOT NULL,
+  PRIMARY KEY (批号, 收据编号)
 );
 """
 
